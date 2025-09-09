@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>2の補数 可視化（4bit）</title>
+  <style>
+    :root{--fg:#111;--muted:#6b7280;--accent:#2563eb;--accent2:#10b981;}
+    *{box-sizing:border-box} body{margin:0;background:#fff;color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,"Noto Sans JP",sans-serif}
+    .wrap{max-width:1100px;margin:0 auto;padding:16px 20px;display:grid;gap:16px}
+    h1{font-size:20px;margin:0 0 8px}
+    .grid{display:grid;gap:16px;grid-template-columns:1fr;}
+    @media(min-width:900px){.grid{grid-template-columns:1fr 1fr;}}
+    .card{border:1px solid #e5e7eb;border-radius:14px;padding:14px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.08)}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace}
+    select{width:100%;padding:10px;border:2px solid var(--accent);border-radius:10px;font-size:16px}
+    .step{background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:12px;box-shadow:inset 0 1px 2px rgba(0,0,0,0.05)}
+    .step-title{font-weight:bold;margin-bottom:6px}
+    svg{max-width:500px;width:100%;height:auto;background:#fafafa;border-radius:12px;box-shadow:inset 0 0 4px rgba(0,0,0,0.1)}
+    .legend{font-size:13px;color:var(--fg);margin-top:6px}
+    text.labelVal{font-size:16px;font-weight:bold;fill:#111}
+    text.labelBin{font-size:13px;fill:#444}
+    line.spoke{stroke:#ddd;stroke-width:1}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>2の補数 可視化（4bit固定）</h1>
+
+    <div class="grid">
+      <div class="card">
+        <div class="row">
+          <div>ビット幅: <strong>4 bit</strong></div>
+        </div>
+
+        <div style="margin-top:10px">
+          <label>入力値（選択）</label>
+          <select id="input"></select>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr;gap:12px;margin-top:16px">
+          <div class="step">
+            <div class="step-title">① ビットを反転する（1の補数を作る）</div>
+            <div class="mono" id="invBin" style="font-size:22px;letter-spacing:.12em">—</div>
+            <div id="invVal"></div>
+          </div>
+          <div class="step">
+            <div class="step-title">② さらに1を加える（2の補数を完成させる）</div>
+            <div class="mono" id="plus1Bin" style="font-size:22px;letter-spacing:.12em">—</div>
+            <div id="plus1Val"></div>
+          </div>
+          <div class="step">
+            <div class="step-title">完成した −x の表現</div>
+            <div class="mono" id="negBin" style="font-size:22px;letter-spacing:.12em">—</div>
+            <div id="negVal"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex;flex-direction:column;align-items:center">
+        <svg id="ring" viewBox="0 0 400 400">
+          <defs>
+            <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#3b82f6" />
+            </marker>
+            <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#10b981" />
+            </marker>
+          </defs>
+
+          <circle cx="200" cy="200" r="150" fill="none" stroke="#e5e7eb" stroke-width="2" />
+          <circle cx="200" cy="200" r="100" fill="none" stroke="#f3f4f6" stroke-width="1" />
+
+          <g id="spokes"></g>
+          <g id="labels"></g>
+          <g id="nodes"></g>
+          <g id="arrows"></g>
+        </svg>
+        <div class="legend">青=入力　緑=出力</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const B = 4; const N = 1 << B; const H = 1 << (B-1); const M = (1<<B) - 1;
+  const toUnsigned = (n)=>((n%N)+N)%N;
+  const toSigned = (u)=> (u & H) ? u - (1<<B) : u;
+  const toBinary = (u)=> toUnsigned(u).toString(2).padStart(B,'0');
+  const invertBits = (u)=> (~u) & M;
+  const twosComplement = (u)=> toUnsigned(invertBits(u)+1);
+
+  const ring = document.getElementById('ring');
+  const gSpokes = document.getElementById('spokes');
+  const gLabels = document.getElementById('labels');
+  const gNodes  = document.getElementById('nodes');
+  const gArrows = document.getElementById('arrows');
+
+  const CX=200, CY=200, ROUT=150, RLBL=175;
+  const a0 = -Math.PI/2; const step = 2*Math.PI/N;
+  const polar = (r,a)=>({x:CX + r*Math.cos(a), y:CY + r*Math.sin(a)});
+  const angleBoundary = (i)=> a0 + i*step;
+  const angleCenter   = (i)=> a0 + (i+0.5)*step;
+
+  for(let i=0;i<N;i++){
+    const p = polar(ROUT, angleBoundary(i));
+    const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+    line.setAttribute('x1',CX); line.setAttribute('y1',CY); line.setAttribute('x2',p.x); line.setAttribute('y2',p.y);
+    line.setAttribute('class','spoke');
+    gSpokes.appendChild(line);
+  }
+
+  for(let i=0;i<N;i++){
+    const a = angleCenter(i);
+    const p = polar(RLBL, a);
+    const sVal = toSigned(i);
+    const bin = toBinary(i);
+    const t1 = document.createElementNS('http://www.w3.org/2000/svg','text');
+    t1.setAttribute('x',p.x); t1.setAttribute('y',p.y);
+    t1.setAttribute('class','labelVal');
+    t1.textContent = sVal;
+    const t2 = document.createElementNS('http://www.w3.org/2000/svg','text');
+    t2.setAttribute('x',p.x); t2.setAttribute('y',p.y+14);
+    t2.setAttribute('class','labelBin mono');
+    t2.textContent = bin;
+    gLabels.appendChild(t1); gLabels.appendChild(t2);
+  }
+
+  const mkCircle=(cls)=>{const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('r','8');c.setAttribute('class',cls);return c;}
+  const cIn = mkCircle(''); cIn.setAttribute('fill','#3b82f6');
+  const cOut= mkCircle(''); cOut.setAttribute('fill','#10b981');
+  gNodes.append(cIn,cOut);
+
+  const p1=document.createElementNS('http://www.w3.org/2000/svg','path');
+  const p2=document.createElementNS('http://www.w3.org/2000/svg','path');
+  p1.setAttribute('stroke','#3b82f6'); p1.setAttribute('fill','none'); p1.setAttribute('stroke-width','3'); p1.setAttribute('marker-end','url(#arrowBlue)');
+  p2.setAttribute('stroke','#10b981'); p2.setAttribute('fill','none'); p2.setAttribute('stroke-width','3'); p2.setAttribute('marker-end','url(#arrowGreen)');
+  gArrows.append(p1,p2);
+
+  function drawState(u){
+    const signedVal = toSigned(u);
+    if(signedVal < -8 || signedVal > 7){
+      document.getElementById('invBin').textContent = '—';
+      document.getElementById('invVal').textContent = '';
+      document.getElementById('plus1Bin').textContent = '—';
+      document.getElementById('plus1Val').textContent = '';
+      document.getElementById('negBin').textContent = '—';
+      document.getElementById('negVal').textContent = '';
+      p1.setAttribute('d','');
+      p2.setAttribute('d','');
+      return;
+    }
+
+    const inv = invertBits(u);
+    const plus1 = (inv + 1) & M;
+    const uNeg = twosComplement(u);
+
+    document.getElementById('invBin').textContent = toBinary(inv);
+    document.getElementById('invVal').textContent = `符号なしで ${inv}`;
+    document.getElementById('plus1Bin').textContent = toBinary(plus1);
+    document.getElementById('plus1Val').textContent = `符号なしで ${plus1}`;
+    document.getElementById('negBin').textContent = toBinary(uNeg);
+    document.getElementById('negVal').textContent = `符号付きで ${toSigned(uNeg)}`;
+
+    const setNode=(circ, a, offset=0)=>{const P=polar(ROUT+offset, a); circ.setAttribute('cx',P.x); circ.setAttribute('cy',P.y);};
+    const aFrom = angleCenter(u);
+    const aInv  = angleCenter(inv);
+    const aTo   = angleCenter(uNeg);
+    setNode(cIn,aFrom);
+    setNode(cOut,aTo);
+
+    const P1 = polar(ROUT, aFrom), P2 = polar(ROUT, aInv), P3 = polar(ROUT, aTo);
+    // 青の矢印は直線
+    p1.setAttribute('d', `M ${P1.x} ${P1.y} L ${P2.x} ${P2.y}`);
+    // 緑の矢印は曲線
+    const mid2 = polar(ROUT-25, (aInv + aTo)/2);
+    p2.setAttribute('d', `M ${P2.x} ${P2.y} Q ${mid2.x} ${mid2.y} ${P3.x} ${P3.y}`);
+  }
+
+  const inputEl = document.getElementById('input');
+  function update(){
+    const u = Number(inputEl.value);
+    drawState(u);
+  }
+  inputEl.addEventListener('change', update);
+
+  // セレクトボックスに -8～7 を埋める
+  for(let s=-8; s<=7; s++){
+    const u = toUnsigned(s);
+    const opt=document.createElement('option');
+    opt.value=u;
+    opt.textContent = `${s} (${toBinary(u)})`;
+    if(s===0) opt.selected=true;
+    inputEl.appendChild(opt);
+  }
+
+  update();
+</script>
+</body>
+</html>
